@@ -15,7 +15,7 @@
 /* Layout: the app's home screen. A short title, then one large card per game, each in its game's colour. */
 :root {
   --paper: #EEF1F5; --surface: #FFFFFF; --ink: #17202E; --ink-soft: #5A6475; --line-bold: #2A3445;
-  --sudoku: #2A56C6; --sudoku-soft: #D9E3F8; --words: #17806A; --words-soft: #D3ECE5; --cards: #B8452F; --cards-soft: #F6DED8; --blocks: #6A4FC9; --blocks-soft: #E3DDF7; --mahjong: #2F7D4F; --mahjong-soft: #D4EADB;
+  --sudoku: #2A56C6; --sudoku-soft: #D9E3F8; --words: #17806A; --words-soft: #D3ECE5; --cards: #B8452F; --cards-soft: #F6DED8; --blocks: #6A4FC9; --blocks-soft: #E3DDF7; --mahjong: #2F7D4F; --mahjong-soft: #D4EADB; --threads: #B26A12; --threads-soft: #F6E4C8;
   --shadow: 0 1px 2px rgba(23,32,46,.06), 0 6px 20px rgba(23,32,46,.08);
   --font-display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
   --font-ui: "Lexend", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -23,14 +23,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --paper: #0E131B; --surface: #171E29; --ink: #E3E8F0; --ink-soft: #8B96A8; --line-bold: #708099;
-    --sudoku: #7EA1F2; --sudoku-soft: #263A63; --words: #4FC3A5; --words-soft: #1E3D35; --cards: #F08A73; --cards-soft: #4A2620; --blocks: #A08BF0; --blocks-soft: #2E2650; --mahjong: #6CC490; --mahjong-soft: #1F3B2A;
+    --sudoku: #7EA1F2; --sudoku-soft: #263A63; --words: #4FC3A5; --words-soft: #1E3D35; --cards: #F08A73; --cards-soft: #4A2620; --blocks: #A08BF0; --blocks-soft: #2E2650; --mahjong: #6CC490; --mahjong-soft: #1F3B2A; --threads: #E8A64B; --threads-soft: #3D2E18;
     --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --paper: #0E131B; --surface: #171E29; --ink: #E3E8F0; --ink-soft: #8B96A8; --line-bold: #708099;
-  --sudoku: #7EA1F2; --sudoku-soft: #263A63; --words: #4FC3A5; --words-soft: #1E3D35; --cards: #F08A73; --cards-soft: #4A2620; --blocks: #A08BF0; --blocks-soft: #2E2650; --mahjong: #6CC490; --mahjong-soft: #1F3B2A;
+  --sudoku: #7EA1F2; --sudoku-soft: #263A63; --words: #4FC3A5; --words-soft: #1E3D35; --cards: #F08A73; --cards-soft: #4A2620; --blocks: #A08BF0; --blocks-soft: #2E2650; --mahjong: #6CC490; --mahjong-soft: #1F3B2A; --threads: #E8A64B; --threads-soft: #3D2E18;
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
   color-scheme: dark;
 }
@@ -64,6 +64,7 @@ header p { margin: 0; color: var(--ink-soft); }
 .cards .mark { background: var(--cards-soft); color: var(--cards); } .cards .status b { color: var(--cards); }
 .blocks .mark { background: var(--blocks-soft); color: var(--blocks); } .blocks .status b { color: var(--blocks); }
 .mahjong .mark { background: var(--mahjong-soft); color: var(--mahjong); } .mahjong .status b { color: var(--mahjong); }
+.threads .mark { background: var(--threads-soft); color: var(--threads); } .threads .status b { color: var(--threads); }
 footer { margin-top: auto; color: var(--ink-soft); font-size: 12px; text-align: center; }
 </style>
 </head>
@@ -80,7 +81,7 @@ footer { margin-top: auto; color: var(--ink-soft); font-size: 12px; text-align: 
 <script>
 "use strict";
 // The version of the games, shown at the bottom so you can tell an update has arrived.
-const GAMES_VERSION = "1.9.1";
+const GAMES_VERSION = "1.10";
 // Loaded from the website (or a test server on this computer), rather than the copy inside the app?
 const ONLINE = location.protocol === "https:" || location.hostname === "localhost";
 
@@ -124,6 +125,13 @@ function mahjongStatus() {
   if (g && !g.finished) return `<b>Continue</b> · ${g.tiles.filter(t => !t.gone).length} tiles left`;
   return "Clear the stacked tiles in matching pairs";
 }
+function threadsStatus() {
+  const cur = read("qt-current"), done = read("qt-progress") || {};
+  const sizes = ["5 × 5", "6 × 6", "7 × 7", "8 × 8", "9 × 9", "10 × 10"];
+  if (cur && cur.paths) return `<b>Continue</b> · ${sizes[cur.pack] || ""}, level ${cur.index + 1}`;
+  const solved = Object.values(done).reduce((n, p) => n + Object.keys(p).length, 0);
+  return solved ? `<b>${solved} solved</b> · connect the dots` : "Connect matching dots without crossing lines";
+}
 function wordsStatus() {
   const s = read("qw-state");
   return s && (s.level > 1 || s.found.length) ? `<b>Level ${s.level}</b> · ${s.found.length ? `${s.found.length} found so far` : "ready"}` : "Swipe letters to fill the crossword";
@@ -140,6 +148,8 @@ const GAMES = [
     mark: '<svg viewBox="0 0 44 44"><g fill="currentColor">' + [[0,3,.35],[1,3,.35],[2,3,1],[0,2,.35],[1,2,1],[2,2,.35],[1,1,1],[2,1,.35]].map(([c,r,o]) => `<rect x="${4 + c * 12.5}" y="${-6 + r * 12.5}" width="11" height="11" rx="3" opacity="${o}"/>`).join("") + '</g><path d="M38 34V12m-4 4 4-4 4 4" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>' },
   { cls: "mahjong", href: "mahjong.html", name: "Mahjong", status: mahjongStatus,
     mark: '<svg viewBox="0 0 44 44"><rect x="5" y="9" width="20" height="26" rx="4" fill="currentColor" opacity=".35"/><rect x="17" y="6" width="22" height="29" rx="4" fill="currentColor"/><circle cx="28" cy="20.5" r="5.5" fill="none" stroke="var(--surface)" stroke-width="2.4"/></svg>' },
+  { cls: "threads", href: "threads.html", name: "Threads", status: threadsStatus,
+    mark: '<svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h26v13H17v13h18" stroke-width="5"/><path d="M9 22v13" stroke-width="5" opacity=".35"/><g fill="currentColor" stroke="none"><circle cx="9" cy="9" r="5.5"/><circle cx="35" cy="35" r="5.5"/><circle cx="9" cy="22" r="5.5" opacity=".35"/><circle cx="9" cy="35" r="5.5" opacity=".35"/></g></svg>' },
 ];
 
 document.getElementById("games").innerHTML = GAMES.map(g => `
@@ -149,7 +159,7 @@ document.getElementById("games").innerHTML = GAMES.map(g => `
     <span class="go" aria-hidden="true">${arrow}</span>
   </a>`).join("");
 
-// Test update (1.9.1): only shows on the website version, to prove updates arrive by themselves.
+// Only shows on the website version, to show updates arrive by themselves.
 if (ONLINE) document.getElementById("updated").hidden = false;
 document.getElementById("footer").textContent = `Version ${GAMES_VERSION} · ${ONLINE ? "updates itself when you're online" : "built-in copy"} · Everything stays on this device.`;
 

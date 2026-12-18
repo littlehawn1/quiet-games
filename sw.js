@@ -5,7 +5,7 @@
    more than a few seconds to answer). */
 const CACHE = "quiet-games";
 const FILES = [
-  "./", "index.html", "sudoku.html", "words.html", "words-data.js", "cards.html", "blocks.html", "mahjong.html",
+  "./", "index.html", "sudoku.html", "words.html", "words-data.js", "cards.html", "blocks.html", "mahjong.html", "threads.html", "threads-data.js",
   "fonts/lexend.woff2", "fonts/bricolage-grotesque.woff2",
 ];
 

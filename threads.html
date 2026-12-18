@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Threads</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+@font-face { font-family: "Lexend"; src: url("fonts/lexend.woff2") format("woff2"); font-weight: 300 600; font-display: swap; }
+@font-face { font-family: "Bricolage Grotesque"; src: url("fonts/bricolage-grotesque.woff2") format("woff2"); font-weight: 600 800; font-display: swap; }
+
+/* Layout: score row, the square board filling the middle, tools along the bottom.
+   The board itself is always dark so the coloured lines glow, in light and dark mode. */
+:root {
+  --paper: #F3F0EA; --felt: #E8E2D6; --surface: #FFFFFF; --ink: #221C12; --ink-soft: #6B6253; --line: #D8D0BF;
+  --accent: #B26A12; --accent-ink: #FFFFFF; --accent-soft: #F6E4C8; --warn: #C2452A;
+  --board: #141922; --board-line: #262E3B;
+  --shadow: 0 1px 2px rgba(34,28,18,.06), 0 6px 20px rgba(34,28,18,.08);
+  --font-display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-ui: "Lexend", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #12100C; --felt: #1F1B15; --surface: #1C1914; --ink: #EDE7DC; --ink-soft: #A59B8A; --line: #332D24;
+    --accent: #E8A64B; --accent-ink: #12100C; --accent-soft: #3D2E18; --warn: #F08A5D;
+    --board: #0B0E13; --board-line: #222A36;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #12100C; --felt: #1F1B15; --surface: #1C1914; --ink: #EDE7DC; --ink-soft: #A59B8A; --line: #332D24;
+  --accent: #E8A64B; --accent-ink: #12100C; --accent-soft: #3D2E18; --warn: #F08A5D;
+  --board: #0B0E13; --board-line: #222A36;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font-ui); font-size: 15px; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.app {
+  max-width: 560px; margin: 0 auto; height: 100%; min-height: 540px;
+  padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(14px, env(safe-area-inset-right, 0px));
+  padding-block: 10px 14px; display: flex; flex-direction: column; gap: 10px;
+}
+.app.scroll { height: auto; min-height: 100%; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.topbar h1 { font-family: var(--font-display); font-weight: 800; font-size: 20px; letter-spacing: -.01em; margin: 0; flex: 1; text-align: center; }
+.icon-btn { width: 44px; height: 44px; border-radius: 12px; border: 0; background: transparent; display: grid; place-items: center; color: var(--ink-soft); font-size: 20px; font-weight: 600; }
+.icon-btn:hover { background: var(--felt); color: var(--ink); }
+.icon-btn svg { width: 24px; height: 24px; }
+
+/* Start screen and level picker */
+.start { display: flex; flex-direction: column; gap: 16px; padding-top: 3vh; }
+.start h2 { font-family: var(--font-display); font-weight: 800; font-size: 38px; line-height: 1; margin: 0; letter-spacing: -.025em; }
+.start p { margin: 0; color: var(--ink-soft); line-height: 1.5; max-width: 60ch; }
+.demo { display: flex; justify-content: center; padding: 4px 0 8px; }
+.demo canvas { border-radius: 14px; box-shadow: var(--shadow); }
+.choice-list { display: flex; flex-direction: column; gap: 8px; }
+.btn { border: 0; border-radius: 14px; padding: 14px 18px; font-size: 16px; font-weight: 500; background: var(--felt); min-height: 50px; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); }
+.btn:disabled { opacity: .45; cursor: default; }
+.choice-list .btn { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; background: var(--surface); box-shadow: var(--shadow); }
+.choice-list .btn small { color: var(--ink-soft); font-size: 13px; font-weight: 400; }
+.choice-list .btn .best { color: var(--accent); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.levels { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.lvl { aspect-ratio: 1; border: 0; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; position: relative; display: grid; place-items: center; }
+.lvl.done { background: var(--accent-soft); color: var(--accent); }
+.lvl.next { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lvl .star { position: absolute; top: 4px; right: 6px; font-size: 12px; color: var(--accent); }
+.pack-note { color: var(--ink-soft); font-size: 13px; margin: 0; text-align: center; }
+
+/* Game */
+.hud { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: end; }
+.hud > div { display: flex; flex-direction: column; gap: 1px; }
+.hud > div:nth-child(2) { align-items: center; } .hud > div:nth-child(3) { align-items: flex-end; }
+.hud .k { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-soft); }
+.hud .v { font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.board-wrap { flex: 1 1 0; min-height: 200px; display: grid; place-items: center; position: relative; }
+#board { touch-action: none; border-radius: 14px; box-shadow: var(--shadow); display: block; }
+.hintbar.empty { visibility: hidden; }
+.hintbar { background: var(--surface); box-shadow: var(--shadow); border-radius: 14px; padding: 8px 12px; display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 1.35; height: 74px; overflow: hidden; flex: none; }
+.hintbar p { margin: 0; flex: 1; }
+.hintbar .swatch { width: 14px; height: 14px; border-radius: 50%; display: inline-block; vertical-align: -2px; }
+.hintbar button { border: 0; border-radius: 10px; background: var(--felt); padding: 8px 10px; font-size: 13px; white-space: nowrap; }
+.tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tool { border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; font-size: 12px; color: var(--ink-soft); border-radius: 12px; }
+.tool:hover { background: var(--felt); }
+.tool:disabled { opacity: .4; cursor: default; }
+.tool .ico { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+.tool .ico svg { width: 22px; height: 22px; }
+
+/* Sheets */
+.overlay { position: fixed; inset: 0; z-index: 20; background: rgba(12,10,6,.45); display: flex; align-items: flex-end; justify-content: center;
+  padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); animation: fade .15s ease-out; }
+@media (min-width: 600px) { .overlay { align-items: center; } }
+@keyframes fade { from { opacity: 0; } }
+.sheet { width: 100%; max-width: 440px; background: var(--surface); border-radius: 20px; padding: 22px 20px 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px; max-height: 86vh; overflow-y: auto; animation: rise .2s ease-out; }
+@keyframes rise { from { transform: translateY(16px); opacity: .6; } }
+.sheet h3 { font-family: var(--font-display); font-weight: 800; font-size: 25px; margin: 0; letter-spacing: -.015em; }
+.sheet p, .sheet li { margin: 0; color: var(--ink-soft); line-height: 1.5; }
+.sheet ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.kicker { color: var(--accent); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .1em; }
+.result-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.result-grid div { background: var(--felt); border-radius: 12px; padding: 10px 4px; display: flex; flex-direction: column; gap: 2px; }
+.result-grid b { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.result-grid span { font-size: 11px; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .06em; }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; }
+.setting input { width: 22px; height: 22px; accent-color: var(--accent); }
+.toast { position: fixed; left: 50%; bottom: calc(110px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 30; max-width: calc(100% - 32px); text-align: center; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<div id="layer"></div>
+<script src="threads-data.js"></script>
+<script>
+"use strict";
+/* =====================================================================
+   Threads: connect each pair of matching dots with a line. Lines can't
+   cross, and every square must be filled. Every level has one answer.
+
+   Sections:
+     1. Small helpers
+     2. Levels and rules (no drawing, so they can be tested on their own)
+     3. Hints that teach: spot a mistake, or a square with only one way to go
+     4. Game state, drawing the lines with a finger, undo, saving
+     5. Screens, sheets, Android hooks and startup
+   ===================================================================== */
+
+/* ---------- 1. Helpers ---------- */
+const store = {
+  get(key, fallback) {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
+    catch { return fallback; }
+  },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} },
+  remove(key) { try { localStorage.removeItem(key); } catch {} },
+};
+
+/* ---------- 2. Levels and rules ---------- */
+const LETTERS = "ABCDEFGHIJKLMN";
+// One colour per line, picked to stay distinct on the dark board. Names are used in hints.
+const COLOURS = [
+  ["#E8463B", "red"], ["#3B7BF0", "blue"], ["#2FB24C", "green"], ["#F2C531", "yellow"], ["#F08A24", "orange"],
+  ["#2EC4D6", "cyan"], ["#D63EC4", "pink"], ["#A0673A", "brown"], ["#8754E0", "purple"], ["#F4F1E8", "white"],
+  ["#9CD13A", "lime"], ["#F7A6C4", "rose"], ["#1F8F86", "teal"], ["#9AA3B5", "grey"],
+];
+
+// Turn a level from threads-data.js into something easy to work with.
+function loadLevel(packIndex, levelIndex) {
+  const pack = THREADS_PACKS[packIndex], [dotStr, answerStr] = pack.levels[levelIndex], n = pack.n;
+  const dots = [...dotStr].map(ch => LETTERS.indexOf(ch));          // colour of the dot on each square, or -1
+  const answer = [...answerStr].map(ch => LETTERS.indexOf(ch));     // colour of each square once solved
+  const K = Math.max(...dots) + 1;
+  const ends = Array.from({ length: K }, () => []);
+  dots.forEach((c, i) => { if (c >= 0) ends[c].push(i); });
+  return { pack: packIndex, index: levelIndex, n, dots, answer, K, ends, nb: neighbours(n) };
+}
+function neighbours(n) {
+  const nb = [];
+  for (let i = 0; i < n * n; i++) {
+    const r = Math.floor(i / n), c = i % n, list = [];
+    if (r > 0) list.push(i - n);
+    if (c < n - 1) list.push(i + 1);
+    if (r < n - 1) list.push(i + n);
+    if (c > 0) list.push(i - 1);
+    nb.push(list);
+  }
+  return nb;
+}
+const adjacent = (L, a, b) => L.nb[a].includes(b);
+
+// Lines are stored as a list of squares per colour, starting at one of that colour's dots.
+// A line is complete when it runs from one dot to the other.
+const isComplete = (L, path, c) => path.length >= 2 && L.dots[path[path.length - 1]] === c && path[path.length - 1] !== path[0];
+// Which colour's line covers each square (-1 if none). A lone dot counts as covered by nothing yet.
+function ownerMap(L, paths) {
+  const own = new Array(L.n * L.n).fill(-1);
+  paths.forEach((p, c) => { if (p.length >= 2) for (const i of p) own[i] = c; });
+  return own;
+}
+function progress(L, paths) {
+  const own = ownerMap(L, paths);
+  const connected = paths.filter((p, c) => isComplete(L, p, c)).length;
+  const filled = own.filter((c, i) => c >= 0 || L.dots[i] >= 0).length;   // dots count as filled
+  return { connected, filled, total: L.n * L.n, solved: connected === L.K && own.every(c => c >= 0) };
+}
+
+/* Drawing a line with a finger. `drag` remembers the other lines as they were when the
+   finger went down, so a line you cut through comes back if you pull your line away again. */
+function beginDrag(L, paths, cell) {
+  let c = L.dots[cell];
+  const before = paths.map(p => p.slice());
+  if (c >= 0) {
+    paths[c] = [cell];                          // start (or restart) from this dot
+  } else {
+    c = paths.findIndex(p => p.length >= 2 && p.includes(cell));
+    if (c < 0) return null;                     // an empty square: nothing to pick up
+    paths[c] = paths[c].slice(0, paths[c].indexOf(cell) + 1);   // carry on from here
+  }
+  return { colour: c, before, others: paths.map(p => p.slice()) };
+}
+// Move the end of the line one square, if that's allowed. Returns true if anything changed.
+function stepDrag(L, paths, drag, next) {
+  const c = drag.colour, P = paths[c], head = P[P.length - 1];
+  if (next === head || !adjacent(L, head, next)) return false;
+  const back = P.indexOf(next);
+  if (back >= 0) P.length = back + 1;                         // pulling back along your own line
+  else {
+    if (isComplete(L, P, c)) return false;                    // already joined: you can only pull back
+    if (L.dots[next] >= 0 && L.dots[next] !== c) return false; // someone else's dot blocks the way
+    P.push(next);
+  }
+  // Other lines: as they were at the start, cut off where this line now runs through them.
+  const mine = new Set(P);
+  for (let d = 0; d < L.K; d++) {
+    if (d === c) continue;
+    const orig = drag.others[d], cut = orig.findIndex(i => mine.has(i));
+    paths[d] = cut < 0 ? orig.slice() : orig.slice(0, cut);
+    if (paths[d].length === 1) paths[d] = [];
+  }
+  return true;
+}
+// One square at a time toward where the finger is, so fast swipes don't skip squares.
+function dragToward(L, paths, drag, target) {
+  let changed = false;
+  for (let guard = 0; guard < 2 * L.n; guard++) {
+    const P = paths[drag.colour], head = P[P.length - 1];
+    if (head === target) break;
+    const hr = Math.floor(head / L.n), hc = head % L.n, tr = Math.floor(target / L.n), tc = target % L.n;
+    const dr = Math.sign(tr - hr), dc = Math.sign(tc - hc);
+    const tries = Math.abs(tr - hr) >= Math.abs(tc - hc) ? [[dr, 0], [0, dc]] : [[0, dc], [dr, 0]];
+    let moved = false;
+    for (const [a, b] of tries) {
+      if (!a && !b) continue;
+      if (stepDrag(L, paths, drag, (hr + a) * L.n + hc + b)) { moved = true; break; }
+    }
+    if (!moved) break;
+    changed = true;
+  }
+  return changed;
+}
+
+// The answer's route for one colour, from its first dot to its second.
+function answerRoute(L, c) {
+  const route = [L.ends[c][0]];
+  while (route[route.length - 1] !== L.ends[c][1]) {
+    const head = route[route.length - 1];
+    const next = L.nb[head].find(x => L.answer[x] === c && !route.includes(x) && (L.dots[x] !== c || x === L.ends[c][1]));
+    if (next === undefined) break;
+    route.push(next);
+  }
+  return route;
+}
+
+/* ---------- 3. Hints that teach ----------
+   A hint points at the next thing you can work out, and says why, rather than drawing
+   the answer for you. In order:
+     1. A line that has gone wrong: where it went off course.
+     2. A line end that is boxed in, or has only one square it can move to.
+     3. An empty square with only two ways in: a line must pass straight through it.
+     4. Otherwise, a nudge in the right direction for the line with least left to do.
+   Each hint also offers to show that one whole line, if you'd rather just see it. */
+function findHint(L, paths) {
+  const own = ownerMap(L, paths);
+  const name = c => COLOURS[c][1];
+  // 1. Off course?
+  for (let c = 0; c < L.K; c++) {
+    const P = paths[c];
+    const k = P.findIndex(i => L.answer[i] !== c);
+    if (P.length >= 2 && k >= 0) {
+      return { colour: c, cells: [P[k - 1], P[k]], text: `The ${name(c)} line has gone off course here. Pull it back to the ringed square and try another way.` };
+    }
+  }
+  // A joined line that skips squares it needs (there's only one way to colour the board).
+  for (let c = 0; c < L.K; c++) {
+    const P = paths[c], need = L.answer.filter(x => x === c).length;
+    if (isComplete(L, P, c) && P.length < need) {
+      const missed = L.answer.findIndex((x, i) => x === c && !P.includes(i));
+      return { colour: c, cells: [missed], text: `The ${name(c)} line joins up, but it takes a shortcut. The ringed square still needs it.` };
+    }
+  }
+  // Ends of each unfinished line: where its line has reached, and its other dot.
+  const ends = [];
+  for (let c = 0; c < L.K; c++) {
+    const P = paths[c];
+    if (isComplete(L, P, c)) continue;
+    if (P.length >= 2) ends.push({ c, at: P[P.length - 1], other: L.ends[c].find(e => e !== P[0]) });
+    else { ends.push({ c, at: L.ends[c][0], other: L.ends[c][1] }, { c, at: L.ends[c][1], other: L.ends[c][0] }); }
+  }
+  const lineEnds = new Map();
+  for (const e of ends) { lineEnds.set(e.at, e.c); lineEnds.set(e.other, e.c); }
+  const isEmpty = i => own[i] < 0 && L.dots[i] < 0;
+  // 2. Boxed in, or only one way to go.
+  for (const e of ends) {
+    const open = L.nb[e.at].filter(x => isEmpty(x) || x === e.other);
+    if (open.length === 0) return { colour: e.c, cells: [e.at], text: `The ${name(e.c)} line is boxed in: other lines are in its way. Something nearby needs to move.` };
+  }
+  for (const e of ends) {
+    const open = L.nb[e.at].filter(x => isEmpty(x) || x === e.other);
+    if (open.length === 1 && open[0] !== e.other) return { colour: e.c, cells: [e.at, open[0]], text: `The ${name(e.c)} line has only one square it can move to from here.` };
+  }
+  // 3. Squares with only two ways in. Ones next to a line end first, since you can act on those.
+  const squares = [];
+  for (let i = 0; i < L.n * L.n; i++) {
+    if (!isEmpty(i)) continue;
+    const open = L.nb[i].filter(x => isEmpty(x) || lineEnds.has(x));
+    if (open.length === 2) squares.push({ i, open, nearEnd: open.some(x => lineEnds.has(x)) });
+  }
+  squares.sort((a, b) => b.nearEnd - a.nearEnd);
+  if (squares.length) {
+    const s = squares[0];
+    return { colour: L.answer[s.i], cells: [s.i, ...s.open], text: "This square can only be reached from two sides, so a line has to come in one and go out the other." };
+  }
+  // 4. A nudge for the line with the fewest squares still to fill.
+  let best = null;
+  for (const e of ends) {
+    const left = L.answer.filter((c, i) => c === e.c && own[i] !== c).length;
+    const next = L.nb[e.at].find(x => L.answer[x] === e.c && (isEmpty(x) || x === e.other));
+    if (next !== undefined && (!best || left < best.left)) best = { e, next, left };
+  }
+  if (best) return { colour: best.e.c, cells: [best.e.at, best.next], text: `Try taking the ${name(best.e.c)} line this way.` };
+  return null;
+}
+// Lay one whole line from the answer, moving other lines out of its way.
+function revealLine(L, paths, c) {
+  const route = answerRoute(L, c), on = new Set(route);
+  paths[c] = route;
+  for (let d = 0; d < L.K; d++) {
+    if (d === c) continue;
+    const cut = paths[d].findIndex(i => on.has(i));
+    if (cut >= 0) paths[d] = cut >= 2 ? paths[d].slice(0, cut) : [];
+  }
+}
+
+/* ---------- 4. Game state ---------- */
+let progressStore = store.get("qt-progress", {});    // { packIndex: { levelIndex: { moves, hints, perfect } } }
+let current = store.get("qt-current", null);          // the level being played
+let settings = Object.assign({ letters: false }, store.get("qt-settings", {}));
+let L = null, paths = null, undoStack = [], drag = null, hint = null, lastColour = -1, allJoinedShown = false;
+
+const packDone = p => progressStore[p] || (progressStore[p] = {});
+const solvedCount = p => Object.keys(progressStore[p] || {}).length;
+function save() {
+  if (L && current) { current.paths = paths; current.last = lastColour; store.set("qt-current", current); }
+  store.set("qt-progress", progressStore);
+}
+
+function startLevel(packIndex, levelIndex, resume) {
+  L = loadLevel(packIndex, levelIndex);
+  if (resume && current && current.pack === packIndex && current.index === levelIndex && current.paths) {
+    paths = current.paths;
+    lastColour = current.last ?? -1;
+  } else {
+    current = { pack: packIndex, index: levelIndex, moves: 0, hints: 0 };
+    paths = Array.from({ length: L.K }, () => []);
+    lastColour = -1;
+  }
+  undoStack = []; hint = null; drag = null; allJoinedShown = false;
+  save();
+  showGame();
+}
+
+function finishDrag() {
+  if (!drag) return;
+  const changed = JSON.stringify(drag.before) !== JSON.stringify(paths);
+  // A dot tapped on its own leaves just that dot: tidy it away.
+  if (paths[drag.colour].length === 1) paths[drag.colour] = [];
+  if (changed) {
+    undoStack.push(drag.before);
+    if (drag.colour !== lastColour) { current.moves++; lastColour = drag.colour; }
+    hint = null;
+  }
+  drag = null;
+  save();
+  draw(); updateHud();
+  const p = progress(L, paths);
+  if (p.solved) return setTimeout(openWin, 250);
+  if (changed && p.connected === L.K && !allJoinedShown) { allJoinedShown = true; toast("Every pair is joined. Now fill the empty squares too."); }
+}
+function undo() {
+  if (!undoStack.length) return toast("Nothing to undo");
+  paths = undoStack.pop();
+  hint = null; save(); draw(); updateHud();
+}
+function restart() {
+  if (paths.every(p => !p.length)) return;
+  undoStack.push(paths.map(p => p.slice()));
+  paths = Array.from({ length: L.K }, () => []);
+  hint = null; save(); draw(); updateHud();
+}
+function askHint() {
+  hint = findHint(L, paths);
+  if (!hint) return toast("No hint from here. Try pulling back one of your lines.");
+  current.hints++;
+  save(); draw(); updateHud();
+  pulseHint();
+}
+function showLine() {
+  if (!hint) return;
+  undoStack.push(paths.map(p => p.slice()));
+  revealLine(L, paths, hint.colour);
+  lastColour = -1;
+  hint = null;
+  save(); draw(); updateHud();
+  if (progress(L, paths).solved) setTimeout(openWin, 250);
+}
+
+/* ---------- Drawing the board ---------- */
+let canvas = null, ctx = null, cellPx = 0, pointer = null, pulseStart = 0;
+function sizeBoard() {
+  const wrap = document.getElementById("wrap");
+  if (!wrap || !canvas) return;
+  const size = Math.floor(Math.min(wrap.clientWidth, wrap.clientHeight) - 4);
+  cellPx = Math.floor(size / L.n);
+  const px = cellPx * L.n, dpr = window.devicePixelRatio || 1;
+  canvas.style.width = canvas.style.height = px + "px";
+  canvas.width = canvas.height = Math.round(px * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+function drawBoard(g, Lv, pathList, size, opts = {}) {
+  const n = Lv.n, s = size / n, css = getComputedStyle(document.documentElement);
+  const centre = i => [(i % n + .5) * s, (Math.floor(i / n) + .5) * s];
+  g.clearRect(0, 0, size, size);
+  g.fillStyle = css.getPropertyValue("--board").trim() || "#141922";
+  g.beginPath(); g.roundRect(0, 0, size, size, Math.min(14, s * .3)); g.fill();
+  // Squares covered by a line get a soft wash of its colour.
+  const own = ownerMap(Lv, pathList);
+  own.forEach((c, i) => {
+    if (c < 0) return;
+    g.fillStyle = COLOURS[c][0] + "33";
+    g.fillRect((i % n) * s, Math.floor(i / n) * s, s, s);
+  });
+  // Grid
+  g.strokeStyle = css.getPropertyValue("--board-line").trim() || "#262E3B";
+  g.lineWidth = 1;
+  g.beginPath();
+  for (let k = 1; k < n; k++) { g.moveTo(k * s + .5, 0); g.lineTo(k * s + .5, size); g.moveTo(0, k * s + .5); g.lineTo(size, k * s + .5); }
+  g.stroke();
+  // Lines
+  g.lineCap = "round"; g.lineJoin = "round"; g.lineWidth = s * .34;
+  pathList.forEach((p, c) => {
+    if (p.length < 2) return;
+    g.strokeStyle = COLOURS[c][0];
+    g.beginPath();
+    p.forEach((i, k) => { const [x, y] = centre(i); k ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+  });
+  // Dots
+  Lv.dots.forEach((c, i) => {
+    if (c < 0) return;
+    const [x, y] = centre(i);
+    g.fillStyle = COLOURS[c][0];
+    g.beginPath(); g.arc(x, y, s * .36, 0, Math.PI * 2); g.fill();
+    if (opts.letters) {
+      g.fillStyle = "#11151C"; g.font = `600 ${Math.round(s * .36)}px Lexend, sans-serif`;
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(LETTERS[c], x, y + s * .02);
+    }
+  });
+  // Hint rings
+  if (opts.hint) {
+    const t = opts.pulse || 0;
+    g.strokeStyle = "#FFFFFF"; g.lineWidth = Math.max(2, s * .07);
+    g.setLineDash([s * .14, s * .1]);
+    for (const i of opts.hint.cells) {
+      const [x, y] = centre(i);
+      g.beginPath(); g.arc(x, y, s * (.42 + .04 * Math.sin(t)), 0, Math.PI * 2); g.stroke();
+    }
+    g.setLineDash([]);
+  }
+  // A soft circle under the finger while drawing, in the line's colour.
+  if (opts.finger) {
+    g.fillStyle = COLOURS[opts.finger.c][0] + "55";
+    g.beginPath(); g.arc(opts.finger.x, opts.finger.y, s * .7, 0, Math.PI * 2); g.fill();
+  }
+}
+function draw() {
+  if (!canvas || !L) return;
+  drawBoard(ctx, L, paths, cellPx * L.n, {
+    letters: settings.letters, hint, pulse: (performance.now() - pulseStart) / 150,
+    finger: drag && pointer ? { c: drag.colour, x: pointer.x, y: pointer.y } : null,
+  });
+}
+function pulseHint() {
+  pulseStart = performance.now();
+  const tick = () => { if (!hint || performance.now() - pulseStart > 2500) return draw(); draw(); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+function cellAt(e) {
+  const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  pointer = { x, y };
+  const col = Math.floor(x / cellPx), row = Math.floor(y / cellPx);
+  if (col < 0 || row < 0 || col >= L.n || row >= L.n) return -1;
+  return row * L.n + col;
+}
+function attachPointer() {
+  canvas.addEventListener("pointerdown", e => {
+    if (drag) return;
+    const cell = cellAt(e);
+    if (cell < 0) return;
+    drag = beginDrag(L, paths, cell);
+    if (!drag) { pointer = null; return; }
+    canvas.setPointerCapture(e.pointerId);
+    draw(); updateHud();
+  });
+  canvas.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const cell = cellAt(e);
+    if (cell >= 0) dragToward(L, paths, drag, cell);
+    draw(); updateHud();
+  });
+  const end = () => { pointer = null; finishDrag(); };
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+}
+
+/* ---------- 5. Screens ---------- */
+const ICONS = {
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+  bulb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></svg>',
+  restart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+  next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+};
+const app = document.getElementById("app");
+const layer = document.getElementById("layer");
+const levelName = (p, i) => `${THREADS_PACKS[p].label} · Level ${i + 1}`;
+let screen = "start", packShown = 0;
+
+function showStart() {
+  screen = "start"; canvas = null;
+  app.className = "app scroll";
+  const cur = current && current.paths ? current : null;
+  app.innerHTML = `
+    <div class="topbar"><button class="icon-btn" id="home" aria-label="Back to all games">${ICONS.back}</button><h1></h1><button class="icon-btn" id="help" aria-label="How to play">?</button></div>
+    <div class="start">
+      <h2>Threads</h2>
+      <p>Draw a line between each pair of matching dots. Lines can't cross, and every square on the board has to be filled. Every level has exactly one answer.</p>
+      <div class="demo"><canvas id="demo" aria-hidden="true"></canvas></div>
+      ${cur ? `<button class="btn primary" id="resume">Continue · ${levelName(cur.pack, cur.index)}</button>` : ""}
+      <div class="choice-list">${THREADS_PACKS.map((p, k) => {
+        const done = solvedCount(k);
+        return `<button class="btn" data-pack="${k}"><span>${p.label}<br><small>${p.levels.length} levels</small></span><span class="best">${done ? `${done} / ${p.levels.length}` : ""}</span></button>`;
+      }).join("")}</div>
+    </div>`;
+  document.getElementById("home").onclick = () => { location.href = "index.html"; };
+  document.getElementById("help").onclick = openHelp;
+  document.getElementById("resume")?.addEventListener("click", () => startLevel(cur.pack, cur.index, true));
+  app.querySelectorAll("[data-pack]").forEach(b => (b.onclick = () => showPack(+b.dataset.pack)));
+  // A small solved example, to show what a finished board looks like.
+  const demoLevel = loadLevel(0, 0), demo = document.getElementById("demo"), size = 150, dpr = window.devicePixelRatio || 1;
+  demo.style.width = demo.style.height = size + "px"; demo.width = demo.height = size * dpr;
+  const g = demo.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawBoard(g, demoLevel, Array.from({ length: demoLevel.K }, (_, c) => answerRoute(demoLevel, c)), size, {});
+}
+
+function showPack(k) {
+  screen = "pack"; packShown = k; canvas = null;
+  app.className = "app scroll";
+  const pack = THREADS_PACKS[k], done = progressStore[k] || {};
+  const next = pack.levels.findIndex((_, i) => !done[i]);
+  app.innerHTML = `
+    <div class="topbar"><button class="icon-btn" id="back" aria-label="Back">${ICONS.back}</button><h1>${pack.label}</h1><span style="width:44px"></span></div>
+    <p class="pack-note">${solvedCount(k)} of ${pack.levels.length} solved · ★ means solved in the fewest moves without hints</p>
+    <div class="levels">${pack.levels.map((_, i) => `<button class="lvl${done[i] ? " done" : ""}${i === next ? " next" : ""}" data-level="${i}" aria-label="Level ${i + 1}${done[i] ? ", solved" : ""}">${i + 1}${done[i] && done[i].perfect ? '<span class="star">★</span>' : ""}</button>`).join("")}</div>`;
+  document.getElementById("back").onclick = showStart;
+  app.querySelectorAll("[data-level]").forEach(b => (b.onclick = () => {
+    const i = +b.dataset.level;
+    startLevel(k, i, current && current.pack === k && current.index === i);
+  }));
+}
+
+function showGame() {
+  closeSheet();
+  screen = "game";
+  app.className = "app";
+  app.innerHTML = `
+    <div class="topbar"><button class="icon-btn" id="back" aria-label="Back to levels">${ICONS.back}</button><h1>${levelName(L.pack, L.index)}</h1><button class="icon-btn" id="help" aria-label="How to play">?</button></div>
+    <div class="hud">
+      <div><span class="k">Lines</span><span class="v" id="h-lines"></span></div>
+      <div><span class="k">Moves</span><span class="v" id="h-moves"></span></div>
+      <div><span class="k">Filled</span><span class="v" id="h-fill"></span></div>
+    </div>
+    <div class="board-wrap" id="wrap"><canvas id="board" role="img" aria-label="Puzzle board"></canvas></div>
+    <div class="hintbar empty" id="hintbar" aria-live="polite"></div>
+    <div class="tools">
+      <button class="tool" id="t-undo"><span class="ico">${ICONS.undo}</span>Undo</button>
+      <button class="tool" id="t-hint"><span class="ico">${ICONS.bulb}</span>Hint</button>
+      <button class="tool" id="t-restart"><span class="ico">${ICONS.restart}</span>Restart</button>
+      <button class="tool" id="t-next"><span class="ico">${ICONS.next}</span>Next</button>
+    </div>`;
+  canvas = document.getElementById("board");
+  ctx = canvas.getContext("2d");
+  attachPointer();
+  document.getElementById("back").onclick = () => { save(); showPack(L.pack); };
+  document.getElementById("help").onclick = openHelp;
+  document.getElementById("t-undo").onclick = undo;
+  document.getElementById("t-hint").onclick = askHint;
+  document.getElementById("t-restart").onclick = restart;
+  document.getElementById("t-next").onclick = goNext;
+  sizeBoard();
+  updateHud();
+  boardObserver?.observe(document.getElementById("wrap"));
+}
+window.addEventListener("resize", () => { if (screen === "game") sizeBoard(); });
+// Keep the board fitted if the space around it changes for any other reason.
+const boardObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (screen === "game") sizeBoard(); }) : null;
+
+function updateHud() {
+  if (screen !== "game") return;
+  const p = progress(L, paths);
+  document.getElementById("h-lines").textContent = `${p.connected}/${L.K}`;
+  document.getElementById("h-moves").textContent = current.moves;
+  document.getElementById("h-fill").textContent = Math.round(100 * p.filled / p.total) + "%";
+  document.getElementById("t-undo").disabled = !undoStack.length;
+  const nextLevel = nextIndex();
+  document.getElementById("t-next").disabled = !nextLevel;
+  const bar = document.getElementById("hintbar");
+  bar.classList.toggle("empty", !hint);
+  if (!hint) bar.innerHTML = "<p></p>";
+  else {
+    bar.innerHTML = `<p><span class="swatch" style="background:${COLOURS[hint.colour][0]}"></span> ${hint.text}</p><button id="show-line">Show ${COLOURS[hint.colour][1]} line</button>`;
+    document.getElementById("show-line").onclick = showLine;
+  }
+}
+// The next level in this pack, or the first of the next pack.
+function nextIndex() {
+  if (L.index + 1 < THREADS_PACKS[L.pack].levels.length) return [L.pack, L.index + 1];
+  if (L.pack + 1 < THREADS_PACKS.length) return [L.pack + 1, 0];
+  return null;
+}
+function goNext() { const nx = nextIndex(); if (nx) startLevel(nx[0], nx[1], false); }
+
+/* ---------- Sheets ---------- */
+function openSheet(html, onReady, dismissable = true) {
+  layer.innerHTML = `<div class="overlay" id="overlay"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
+  const overlay = document.getElementById("overlay");
+  if (dismissable) overlay.addEventListener("click", e => { if (e.target === overlay) closeSheet(); });
+  overlay.dataset.dismissable = dismissable ? "1" : "";
+  if (onReady) onReady(overlay);
+}
+function closeSheet() { layer.innerHTML = ""; }
+
+function openWin() {
+  if (screen !== "game") return;
+  const moves = current.moves, hints = current.hints, perfect = moves <= L.K && hints === 0;
+  const done = packDone(L.pack), prev = done[L.index];
+  if (!prev || moves < prev.moves || (perfect && !prev.perfect)) done[L.index] = { moves: prev ? Math.min(prev.moves, moves) : moves, hints, perfect: perfect || !!(prev && prev.perfect) };
+  current = null;
+  store.remove("qt-current");
+  save();
+  const nx = nextIndex();
+  openSheet(`<span class="kicker">${perfect ? "Perfect" : "Solved"}</span>
+    <h3>${perfect ? "Every line in one go!" : "Board filled."}</h3>
+    <div class="result-grid"><div><b>${moves}</b><span>Moves</span></div><div><b>${L.K}</b><span>Lines</span></div><div><b>${hints}</b><span>Hints</span></div></div>
+    <p>${perfect ? "You drew each line once, without any hints." : `Fewest possible moves: ${L.K}, one per line.`}</p>
+    ${nx ? `<button class="btn primary" id="next">Next level</button>` : `<p>That's every level. Well done!</p>`}
+    <button class="btn" id="levels">Choose a level</button>`, o => {
+      o.querySelector("#next")?.addEventListener("click", () => { closeSheet(); startLevel(nx[0], nx[1], false); });
+      o.querySelector("#levels").onclick = () => { closeSheet(); showPack(L.pack); };
+    }, false);
+}
+function openHelp() {
+  openSheet(`<h3>How to play</h3>
+    <ul>
+      <li>Drag from a dot to draw a line. Join it to the other dot of the same colour.</li>
+      <li>Lines can't cross or branch. Drawing through another line cuts it. Pull your line back and the other line comes back too.</li>
+      <li>Fill <b>every square</b> to finish. Joining the dots isn't enough on its own.</li>
+      <li>To change a line, drag from any point on it, or from either of its dots.</li>
+      <li><b>Hint</b> points out something you can work out next, like a square with only one way in, or a line that's gone wrong. You can also ask to see that whole line.</li>
+      <li>A <b>move</b> is each time you switch to drawing a different line. Solve a level in one move per line, with no hints, for a ★.</li>
+    </ul>
+    <label class="setting" for="letters">Show letters on the dots (helps tell colours apart)<input type="checkbox" id="letters" ${settings.letters ? "checked" : ""}></label>
+    <button class="btn" id="close">Close</button>`, o => {
+      o.querySelector("#letters").onchange = e => { settings.letters = e.target.checked; store.set("qt-settings", settings); draw(); };
+      o.querySelector("#close").onclick = closeSheet;
+    });
+}
+let toastTimer = null;
+function toast(message) {
+  document.querySelectorAll(".toast").forEach(t => t.remove());
+  const t = document.createElement("div");
+  t.className = "toast"; t.setAttribute("role", "status"); t.textContent = message;
+  document.body.appendChild(t);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.remove(), 2600);
+}
+
+window.androidBack = function () {
+  if (layer.childElementCount) { if (document.getElementById("overlay")?.dataset.dismissable) closeSheet(); return true; }
+  if (screen === "game") { save(); showPack(L.pack); return true; }
+  if (screen === "pack") { showStart(); return true; }
+  location.href = "index.html";
+  return true;
+};
+window.androidPause = () => { if (L) save(); };
+document.addEventListener("visibilitychange", () => { if (document.hidden && L) save(); });
+
+showStart();
+</script>
+</body>
+</html>
